@@ -147,7 +147,7 @@ a{color:inherit;text-decoration:none}
 .shoe .u,.shoe .a,.shoe .m,.shoe .s,.shoe .l{transition:fill 320ms ease,stroke 320ms ease}
 
 /* Swatches */
-.sw{--c:#888;width:28px;height:28px;border-radius:50%;border:0;padding:0;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);position:relative;transition:transform 160ms var(--ease-out)}
+.sw{--c:#888;width:28px;height:28px;border-radius:50%;border:0;padding:0;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.38);position:relative;transition:transform 160ms var(--ease-out)}
 .sw::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--ink);opacity:0;transform:scale(.85);transition:opacity 160ms ease,transform 200ms var(--ease-out)}
 .sw[aria-pressed=true]::after{opacity:1;transform:scale(1)}
 .sw:active{transform:scale(.9)}
@@ -300,6 +300,12 @@ a{color:inherit;text-decoration:none}
 .shake{animation:shake 320ms var(--ease-out)}
 @keyframes shake{20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
 .btn-close{filter:invert(1) grayscale(1) brightness(2)}
+.fav-qv[aria-pressed=true]{color:var(--acc)}
+.fav-qv[aria-pressed=true] svg{fill:currentColor}
+.fav-qv svg{transition:transform 200ms var(--ease-out)}
+.fav-qv:active svg{transform:scale(.8)}
+@media (min-width:768px){.qv .meta{padding-right:44px}}
+.offcanvas:focus,.offcanvas:focus-visible,.modal:focus,.modal:focus-visible{outline:none}
 
 /* ---------- Cesta (drawer) ---------- */
 .cart{width:min(440px,100vw)!important}
@@ -313,6 +319,7 @@ a{color:inherit;text-decoration:none}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;margin-top:8px}
 .stepper button{width:34px;height:34px;border:0;background:transparent;color:var(--ink);display:grid;place-items:center;border-radius:50%;transition:transform 140ms var(--ease-out)}
 .stepper button:active{transform:scale(.88)}
+.stepper button:disabled{opacity:.35;cursor:not-allowed;transform:none}
 .stepper span{min-width:26px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
 .citem .del{color:var(--mute)}
 .totals{display:grid;gap:6px;font-size:15px}
@@ -335,6 +342,14 @@ a{color:inherit;text-decoration:none}
 .tst .tmsg b{display:block}
 .tst .tact{border:0;background:#17171a;color:#f3efe6;border-radius:999px;padding:8px 12px;font-size:13px;font-weight:600;flex:none;transition:transform 140ms var(--ease-out)}
 .tst .tact:active{transform:scale(.95)}
+/* Con la cesta abierta en escritorio los avisos pasan a la izquierda para no tapar el botón de pedido */
+.toaster.left{right:auto;left:max(16px,env(safe-area-inset-left))}
+/* En móvil, arriba y centrados: abajo taparían los botones de la cesta y del modal */
+@media (max-width:600px){
+  .toaster,.toaster.left{top:max(10px,env(safe-area-inset-top));bottom:auto;left:50%;right:auto;translate:-50% 0}
+  .tst{top:0;bottom:auto;transform:translateY(-110%)}
+  .tst[data-removed=true]{transform:translateX(var(--sx,0px)) translateY(calc(var(--y,0px) - 40%)) scale(var(--s,1))}
+}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
@@ -712,6 +727,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const $ = (s, el=document) => el.querySelector(s);
 const SIZES = r(36,46);
 const PRICE_MAX = 220, FREE_SHIP = 60, SHIP_COST = 4.95;
+const priceMin = () => Math.floor(Math.min(...P.map(p => p.price)) / 5) * 5;
 
 /* ================== PERSISTENCIA (con try/catch) ================== */
 const store = {
@@ -751,8 +767,14 @@ const fresh = () => ({q:'', cats:new Set(), brands:new Set(), g:'todos', max:PRI
 let S = fresh();
 const pick = {}; // color elegido por producto en las tarjetas
 
+// Búsqueda tolerante: sin acentos, ignora palabras vacías ("zapatillas", "de"…) y plurales/género ("rojas" → rojo)
+const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const STOP = new Set(['zapatilla','zapatillas','zapa','zapas','calzado','de','del','la','las','el','los','un','una','para','con','y','en','color','modelo','modelos']);
+const stem = w => w.length > 4 ? w.replace(/(es|s)$/, '').replace(/[ao]$/, '') : w.replace(/s$/, '');
+const terms = q => norm(q).split(/[^a-z0-9]+/).filter(w => w && !STOP.has(w)).map(stem);
+const haystack = p => norm(`${p.brand} ${p.name} ${catName(p.cat)} ${p.cat} ${p.g} ${p.g==='unisex'?'hombre mujer':''} ${p.cw.map(c => CW[c].name).join(' ')} ${p.old?'oferta outlet rebaja':''} ${p.isNew?'nueva novedad':''}`);
 function match(p, skip){
-  if(S.q){ const hay = `${p.brand} ${p.name} ${catName(p.cat)} ${p.cat}`.toLowerCase(); if(!S.q.toLowerCase().split(/\s+/).every(w => hay.includes(w))) return false; }
+  if(S.q){ const hay = haystack(p); if(!terms(S.q).every(t => hay.includes(t))) return false; }
   if(skip!=='cat' && S.cats.size && !S.cats.has(p.cat)) return false;
   if(skip!=='brand' && S.brands.size && !S.brands.has(p.brand)) return false;
   if(S.g!=='todos'){ if(S.g==='unisex' ? p.g!=='unisex' : !(p.g===S.g || p.g==='unisex')) return false; }
@@ -803,7 +825,7 @@ F.innerHTML = `
   <div class="fgroup"><span class="flabel">Para</span><div class="seg" role="group" aria-label="Género">${GENDERS.map(([v,t])=>`<button type="button" data-g="${v}" aria-pressed="false">${t}</button>`).join('')}</div></div>
   <div class="fgroup"><span class="flabel">Deporte</span>${CATS.map(c=>`<label class="fcheck" data-row="cat:${c.id}"><input class="form-check-input" type="checkbox" data-set="cats" value="${c.id}"><span>${c.name}</span><span class="fcount" data-count="cat:${c.id}"></span></label>`).join('')}</div>
   <div class="fgroup"><span class="flabel">Marca</span>${BRANDS.map(b=>`<label class="fcheck" data-row="brand:${b}"><input class="form-check-input" type="checkbox" data-set="brands" value="${b}"><span>${b}</span><span class="fcount" data-count="brand:${b}"></span></label>`).join('')}</div>
-  <div class="fgroup"><label class="flabel" for="fmax">Precio máximo</label><input type="range" class="form-range" id="fmax" min="50" max="${PRICE_MAX}" step="5"><div class="range-out"><span>50 €</span><output for="fmax" id="fmaxOut" class="num text-body fw-semibold"></output></div></div>
+  <div class="fgroup"><label class="flabel" for="fmax">Precio máximo</label><input type="range" class="form-range" id="fmax" min="${priceMin()}" max="${PRICE_MAX}" step="5"><div class="range-out"><span id="fminOut">${priceMin()} €</span><output for="fmax" id="fmaxOut" class="num text-body fw-semibold"></output></div></div>
   <div class="fgroup"><span class="flabel">Talla (EU)</span><div class="sizes" role="group" aria-label="Tallas">${SIZES.map(s=>`<button class="chip-size" type="button" data-size="${s}" aria-pressed="false">${s}</button>`).join('')}</div></div>
   <div class="fgroup"><span class="flabel">Color</span><div class="colors" role="group" aria-label="Colores">${Object.entries(CW).map(([k,c])=>`<button class="sw" type="button" style="--c:${c.sw}" data-color="${k}" aria-pressed="false" aria-label="${c.name}" title="${c.name}"></button>`).join('')}</div></div>
   <div class="fgroup">
@@ -817,7 +839,7 @@ function syncControls(){
   $('#fq').value = S.q; ['#navq','#navq2'].forEach(s => { const el=$(s); if(el && document.activeElement!==el) el.value = S.q; });
   F.querySelectorAll('[data-g]').forEach(b => b.setAttribute('aria-pressed', b.dataset.g===S.g));
   F.querySelectorAll('[data-set]').forEach(i => i.checked = S[i.dataset.set].has(i.value));
-  $('#fmax').value = S.max; $('#fmaxOut').textContent = S.max>=PRICE_MAX ? 'Sin límite' : `Hasta ${S.max} €`;
+  $('#fmax').min = priceMin(); $('#fminOut').textContent = priceMin() + ' €'; $('#fmax').value = S.max; $('#fmaxOut').textContent = S.max>=PRICE_MAX ? 'Sin límite' : `Hasta ${S.max} €`;
   F.querySelectorAll('[data-size]').forEach(b => b.setAttribute('aria-pressed', S.sizes.has(+b.dataset.size)));
   F.querySelectorAll('[data-color]').forEach(b => b.setAttribute('aria-pressed', S.colors.has(b.dataset.color)));
   F.querySelectorAll('[data-flag]').forEach(i => i.checked = S[i.dataset.flag]);
@@ -844,8 +866,10 @@ function activeChips(){
 // Filtrar y ordenar es una acción frecuente: se pinta al instante, sin animación (criterio de Emil).
 function render(){
   const list = results(), shown = list.slice(0, S.limit), chips = activeChips();
-  $('#grid').innerHTML = shown.length ? shown.map(card).join('') :
-    `<div class="empty"><p class="display">Sin resultados</p><p class="mute">Ninguna zapatilla cumple todos los filtros. Prueba a quitar alguno.</p><button class="btn btn-acc" type="button" data-reset>Borrar filtros</button></div>`;
+  const noFavs = S.fav && !favs.size;
+  $('#grid').innerHTML = shown.length ? shown.map(card).join('') : noFavs ?
+    `<div class="empty"><p class="display">Aún no tienes favoritos</p><p class="mute">Pulsa el corazón de cualquier zapatilla para guardarla aquí.</p><button class="btn btn-acc" type="button" data-reset>Ver todo el catálogo</button></div>` :
+    `<div class="empty"><p class="display">Sin resultados</p><p class="mute">${S.q ? `Nada coincide con “${esc(S.q)}” y los filtros elegidos.` : 'Ninguna zapatilla cumple todos los filtros.'} Prueba a quitar alguno.</p><button class="btn btn-acc" type="button" data-reset>Borrar filtros</button></div>`;
   $('#resultCount').textContent = `${list.length} ${list.length===1?'producto':'productos'}`;
   $('#seeResults').textContent = `Ver ${list.length} ${list.length===1?'producto':'productos'}`;
   $('#fbadge').textContent = chips.length || '';
@@ -996,6 +1020,7 @@ $('#qvSw').addEventListener('click', e => {
   paint($('#qvMedia .shoe'), qvCw); $('#qvMedia').style.setProperty('--tile', CW[qvCw].t);
   $('#qvColorName').textContent = CW[qvCw].name;
   $('#qvSw').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x===b));
+  setCardColor(qvId, qvCw);
 });
 $('#qvSizes').addEventListener('click', e => {
   const b = e.target.closest('[data-qsize]'); if(!b || b.disabled) return;
@@ -1025,7 +1050,7 @@ function renderCart(){
   const sub = cart.reduce((n,i) => n + byId(i.id).price * i.qty, 0);
   $('#cartCount').textContent = units || '';
   if(!cart.length){
-    $('#cartBody').innerHTML = `<div class="cart-empty"><p class="display">Tu cesta está vacía</p><p class="mute">Cuando añadas unas zapatillas aparecerán aquí.</p><a class="btn btn-acc" href="#catalogo" data-bs-dismiss="offcanvas">Ir al catálogo</a></div>`;
+    $('#cartBody').innerHTML = `<div class="cart-empty"><p class="display">Tu cesta está vacía</p><p class="mute">Cuando añadas unas zapatillas aparecerán aquí.</p><button class="btn btn-acc" type="button" id="toCatalog">Ir al catálogo</button></div>`;
     $('#cartFoot').innerHTML = ''; return;
   }
   const left = Math.max(0, FREE_SHIP - sub), ship = left ? SHIP_COST : 0;
@@ -1033,7 +1058,7 @@ function renderCart(){
     cart.map(i => { const p = byId(i.id); return `<div class="citem">
       <div class="citem-media" style="--tile:${CW[i.cw].t}">${shoe(i.cw)}</div>
       <div><h4>${p.brand} ${p.name}</h4><small>${CW[i.cw].name} · Talla ${i.size}</small><br>
-        <div class="stepper"><button type="button" data-q="-1" data-k="${key(i)}" aria-label="Quitar una unidad"><svg class="ico" style="width:16px"><use href="#i-minus"/></svg></button><span>${i.qty}</span><button type="button" data-q="1" data-k="${key(i)}" aria-label="Añadir una unidad"><svg class="ico" style="width:16px"><use href="#i-plus"/></svg></button></div></div>
+        <div class="stepper"><button type="button" data-q="-1" data-k="${key(i)}" aria-label="Quitar una unidad"><svg class="ico" style="width:16px"><use href="#i-minus"/></svg></button><span>${i.qty}</span><button type="button" data-q="1" data-k="${key(i)}" aria-label="Añadir una unidad" ${i.qty >= 9 ? 'disabled title="Máximo 9 unidades por talla"' : ''}><svg class="ico" style="width:16px"><use href="#i-plus"/></svg></button></div></div>
       <div class="text-end"><div class="fw-semibold num">${eur(p.price * i.qty)}</div><button class="icon-btn del" type="button" data-del="${key(i)}" aria-label="Eliminar ${p.brand} ${p.name}"><svg class="ico"><use href="#i-trash"/></svg></button></div>
     </div>`; }).join('');
   $('#cartFoot').innerHTML = `<div class="totals mb-3"><div><span class="mute">Subtotal</span><span class="num">${eur(sub)}</span></div><div><span class="mute">Envío</span><span class="num">${ship ? eur(ship) : 'Gratis'}</span></div><div class="grand"><span>Total</span><span class="num">${eur(sub + ship)}</span></div></div>
@@ -1044,14 +1069,23 @@ function renderCart(){
 }
 $('#cart').addEventListener('click', e => {
   const q = e.target.closest('[data-q]'), d = e.target.closest('[data-del]');
-  if(q){ const it = cart.find(i => key(i)===q.dataset.k); it.qty += +q.dataset.q; if(it.qty < 1) cart = cart.filter(i => i!==it); it.qty = Math.min(it.qty, 9); saveCart(); }
-  if(d){
-    const idx = cart.findIndex(i => key(i)===d.dataset.del), removed = cart[idx], p = byId(removed.id);
-    cart.splice(idx, 1); saveCart();
-    toast(`<b>Eliminada de la cesta</b>${p.brand} ${p.name}`, {icon:'i-trash', action:['Deshacer', () => { cart.splice(Math.min(idx, cart.length), 0, removed); saveCart(true); }]});
+  if(q){
+    const it = cart.find(i => key(i)===q.dataset.k);
+    if(+q.dataset.q < 0 && it.qty === 1) removeLine(key(it)); // la última unidad se quita como un borrado, con "Deshacer"
+    else { it.qty = Math.min(9, it.qty + +q.dataset.q); saveCart(); }
   }
+  if(d) removeLine(d.dataset.del);
+  if(e.target.closest('#toCatalog')){ $('#cart').addEventListener('hidden.bs.offcanvas', () => $('#catalogo').scrollIntoView(), {once:true}); cartOC.hide(); }
   if(e.target.closest('#checkout')) checkout(e.target.closest('#checkout'));
 });
+function removeLine(k){
+  const idx = cart.findIndex(i => key(i)===k), removed = cart[idx], p = byId(removed.id);
+  cart.splice(idx, 1); saveCart();
+  toast(`<b>Eliminada de la cesta</b>${p.brand} ${p.name}`, {icon:'i-trash', action:['Deshacer', () => { cart.splice(Math.min(idx, cart.length), 0, removed); saveCart(true); }]});
+}
+// Avisos a la izquierda mientras la cesta está abierta (en escritorio)
+$('#cart').addEventListener('show.bs.offcanvas', () => toaster.classList.add('left'));
+$('#cart').addEventListener('hide.bs.offcanvas', () => toaster.classList.remove('left'));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 async function checkout(btn){
   const input = $('#coEmail'), email = input.value.trim();
@@ -1060,7 +1094,7 @@ async function checkout(btn){
   btn.disabled = true; btn.textContent = 'Enviando pedido…';
   // El servidor recalcula precios y envío con los datos de la tabla products: el navegador solo manda ids, tallas y cantidades.
   const { data, error } = await sb.rpc('place_order', { p_email: email, p_items: cart.map(({id, cw, size, qty}) => ({id, cw, size, qty})) });
-  if(error){ btn.disabled = false; btn.innerHTML = '<svg class="ico"><use href="#i-lock"/></svg>Hacer pedido'; toast(`<b>No se pudo registrar el pedido</b>${esc(error.message)}`, {icon:'i-x', duration:6000}); return; }
+  if(error){ btn.disabled = false; btn.innerHTML = '<svg class="ico"><use href="#i-lock"/></svg>Hacer pedido'; const msg = error.code === 'P0001' ? error.message : 'Ha habido un problema al guardar el pedido. Revisa la cesta e inténtalo de nuevo.'; toast(`<b>No se pudo registrar el pedido</b>${esc(msg)}`, {icon:'i-x', duration:6000}); return; }
   const row = Array.isArray(data) ? data[0] : data;
   store.set('email', email);
   cart = []; saveCart();
@@ -1089,12 +1123,13 @@ function dismiss(t){
   toasts = toasts.filter(x => x !== t); layout();
   setTimeout(() => t.el.remove(), 400);
 }
+const topMQ = matchMedia('(max-width:600px)');
 function layout(){
-  let off = 0;
+  let off = 0; const dir = topMQ.matches ? 1 : -1;
   toasts.forEach((t,i) => {
     const s = t.el.style;
-    if(expanded){ s.setProperty('--y', -off + 'px'); s.setProperty('--s', 1); s.setProperty('--o', 1); off += t.el.offsetHeight + 12; }
-    else { s.setProperty('--y', -i*14 + 'px'); s.setProperty('--s', 1 - i*.05); s.setProperty('--o', i > 2 ? 0 : 1); }
+    if(expanded){ s.setProperty('--y', dir*off + 'px'); s.setProperty('--s', 1); s.setProperty('--o', 1); off += t.el.offsetHeight + 12; }
+    else { s.setProperty('--y', dir*i*14 + 'px'); s.setProperty('--s', 1 - i*.05); s.setProperty('--o', i > 2 ? 0 : 1); }
     t.el.style.zIndex = 100 - i;
   });
 }
